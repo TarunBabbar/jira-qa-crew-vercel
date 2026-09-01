@@ -17,29 +17,33 @@ import base64
 import logging
 import os
 import sys
+import traceback
 from pathlib import Path
 
 from flask import Flask, jsonify, request
 
-# Find the src/ directory holding jira_qa_crew by walking up from this file.
-# Works both when this file sits in <repo>/vercel_deploy/api/ (parent has src/)
-# and when the deployable app is a standalone repo with src/ at its root.
-_here = Path(__file__).resolve()
-_candidate = _here.parent.parent  # api/ -> parent dir
-for _p in (_candidate, *_candidate.parents):
-    if (_p / "src" / "jira_qa_crew").is_dir():
-        SRC = _p / "src"
-        break
-else:
-    raise RuntimeError("Could not locate the jira_qa_crew package (src/ not found).")
-if str(SRC) not in sys.path:
-    sys.path.insert(0, str(SRC))
+# jira_qa_crew is installed as a package from src/ (see pyproject.toml
+# [tool.setuptools.packages.find] where=["src"]). Fall back to a sys.path
+# walk if it is not installed (e.g. local dev without `pip install -e .`).
+try:
+    import jira_qa_crew  # noqa: F401
+except ImportError:
+    _here = Path(__file__).resolve()
+    for _p in (_here.parent.parent, *_here.parent.parent.parents):
+        if (_p / "src" / "jira_qa_crew").is_dir():
+            sys.path.insert(0, str(_p / "src"))
+            break
 
-from jira_qa_crew.config import Settings  # noqa: E402
-from jira_qa_crew.exceptions import TicketInputError  # noqa: E402
-from jira_qa_crew.services import artifacts as artifacts_service  # noqa: E402
-from jira_qa_crew.services.pipeline import QAPipeline, new_run_id  # noqa: E402
-from jira_qa_crew.services.tickets import parse_ticket_input  # noqa: E402
+try:
+    from jira_qa_crew.config import Settings
+    from jira_qa_crew.exceptions import TicketInputError
+    from jira_qa_crew.services import artifacts as artifacts_service
+    from jira_qa_crew.services.pipeline import QAPipeline, new_run_id
+    from jira_qa_crew.services.tickets import parse_ticket_input
+except Exception:  # noqa: BLE001 - surface startup errors via /health
+    _IMPORT_ERROR = traceback.format_exc()
+else:
+    _IMPORT_ERROR = None
 
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
 
@@ -54,6 +58,8 @@ MAX_TICKETS_PER_REQUEST = 1
 # ---------------------------------------------------------------------------
 @app.get("/health")
 def health():
+    if _IMPORT_ERROR:
+        return jsonify({"ok": False, "error": _IMPORT_ERROR}), 500
     return jsonify({"ok": True})
 
 
