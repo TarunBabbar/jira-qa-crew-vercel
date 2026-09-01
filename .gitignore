@@ -1,0 +1,21 @@
+# Vercel
+
+.vercel/
+vercel_deploy/.env
+
+# Python
+
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Local env / secrets (never commit)
+
+.env
+.streamlit/secrets.toml
+outputs/
+node_modules/
