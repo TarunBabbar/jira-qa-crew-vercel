@@ -25,12 +25,12 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, TypeVar
 
-from crewai import Agent, Crew, Process, Task
 from pydantic import BaseModel, ValidationError
 
 from ..config import IntegrationMode, Settings, StructuredOutputMode
 from ..crew.callbacks import ProgressCallback, ProgressReporter, new_stage_set
 from ..crew.factory import build_ticket_crew
+from ..crew.runtime import AgentSpec, TaskSpec, run_task
 from ..exceptions import JiraError, PipelineError, StructuredOutputError
 from ..jira.gateway import JiraGateway
 from ..models import (
@@ -277,7 +277,7 @@ class QAPipeline:
         self,
         result: TicketResult,
         stage_name: StageName,
-        task: Task,
+        task: TaskSpec,
         model: type[TModel],
         validator: Any,
         deadline: float,
@@ -332,7 +332,7 @@ class QAPipeline:
 
     # ------------------------------------------------------------------
     def _execute_and_validate(
-        self, task: Task, model: type[TModel], validator: Any
+        self, task: TaskSpec, model: type[TModel], validator: Any
     ) -> tuple[TModel | None, ValidationResult]:
         """Run a single task in an isolated crew and validate its output.
 
@@ -458,7 +458,7 @@ class QAPipeline:
         return None, ValidationResult(errors=["no execution mode produced output"])
 
     def _kickoff_single(
-        self, task: Task, enforce_schema: bool = True, json_object: bool = False
+        self, task: TaskSpec, enforce_schema: bool = True, json_object: bool = False
     ) -> None:
         """Execute exactly one task, keeping its declared context intact.
 
@@ -472,7 +472,7 @@ class QAPipeline:
         tools, because a tool call is not a JSON object and forcing the format
         would break the agent loop.
         """
-        agent: Agent | None = task.agent
+        agent: AgentSpec | None = task.agent
         if agent is None:
             raise PipelineError("Task has no agent assigned")
 
@@ -489,13 +489,7 @@ class QAPipeline:
             agent.llm.response_format = {"type": "json_object"}
 
         try:
-            Crew(
-                agents=[agent],
-                tasks=[task],
-                process=Process.sequential,
-                verbose=False,
-                memory=False,
-            ).kickoff()
+            run_task(task)
         finally:
             if prompted:
                 # Restore, so the schema is still known for parsing and for a
@@ -507,7 +501,7 @@ class QAPipeline:
 
     # ------------------------------------------------------------------
     @staticmethod
-    def _append_repair_instruction(task: Task, problems: list[str]) -> None:
+    def _append_repair_instruction(task: TaskSpec, problems: list[str]) -> None:
         """Add a single, bounded repair note. Never stacks up over attempts."""
         marker = "\n\n### CORRECTION REQUIRED (single retry)\n"
         base = task.description.split(marker)[0]
@@ -523,7 +517,7 @@ class QAPipeline:
         )
 
     @staticmethod
-    def _hand_off(task: Task, block: str) -> None:
+    def _hand_off(task: TaskSpec, block: str) -> None:
         """Append a validated upstream summary and drop the raw context.
 
         ``Task.context`` would forward the full raw text of every earlier task.
@@ -534,7 +528,7 @@ class QAPipeline:
         task.context = []
 
     @staticmethod
-    def _inject_known_ids(task: Task, analysis: RequirementAnalysis) -> None:
+    def _inject_known_ids(task: TaskSpec, analysis: RequirementAnalysis) -> None:
         """Replace the id placeholders once the analysis has produced them."""
         req = ", ".join(analysis.requirement_ids) or "(none extracted)"
         acs = ", ".join(analysis.acceptance_criteria_ids) or "(none stated in the ticket)"
@@ -569,7 +563,7 @@ class QAPipeline:
             )
 
 
-def _extract_model(task: Task, model: type[TModel]) -> TModel | None:
+def _extract_model(task: TaskSpec, model: type[TModel]) -> TModel | None:
     """Pull the validated Pydantic object out of a finished task."""
     output = getattr(task, "output", None)
     if output is None:

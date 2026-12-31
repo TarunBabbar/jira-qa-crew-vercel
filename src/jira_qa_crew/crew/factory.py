@@ -1,26 +1,24 @@
-"""Builds one isolated crew per ticket.
+"""Builds one isolated set of tasks per ticket.
 
-A fresh Crew, fresh Agents and fresh Tasks are constructed for every ticket.
-Nothing is shared between tickets, so requirement ids or context from one
-ticket cannot leak into another.
+A fresh set of agents and tasks is constructed for every ticket. Nothing is
+shared between tickets, so requirement ids or context from one ticket cannot
+leak into another.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
-from crewai import Crew, Process, Task
-
 from ..config import Settings
 from ..jira.gateway import JiraGateway
 from ..models import JiraIssue
-from ..tools.jira_tool import FetchJiraIssueTool
 from .agents import (
     build_jira_analyst,
     build_playwright_coder,
     build_test_case_writer,
     build_test_plan_writer,
 )
+from .runtime import TaskSpec
 from .tasks import (
     build_analysis_task,
     build_playwright_task,
@@ -31,16 +29,15 @@ from .tasks import (
 
 @dataclass
 class TicketCrew:
-    """A crew plus the individual tasks, so stage outputs stay addressable."""
+    """The four tasks for one ticket, so stage outputs stay addressable."""
 
-    crew: Crew
-    analysis_task: Task
-    plan_task: Task
-    cases_task: Task
-    playwright_task: Task
+    analysis_task: TaskSpec
+    plan_task: TaskSpec
+    cases_task: TaskSpec
+    playwright_task: TaskSpec
 
     @property
-    def tasks(self) -> list[Task]:
+    def tasks(self) -> list[TaskSpec]:
         return [self.analysis_task, self.plan_task, self.cases_task, self.playwright_task]
 
 
@@ -51,18 +48,14 @@ def build_ticket_crew(
     requirement_ids: list[str] | None = None,
     acceptance_criteria_ids: list[str] | None = None,
 ) -> TicketCrew:
-    """Assemble the four-agent sequential crew for exactly one ticket.
+    """Assemble the four sequential stage tasks for exactly one ticket.
 
     ``requirement_ids`` / ``acceptance_criteria_ids`` are unknown until the
-    analysis stage has run. They are passed as hints when a caller re-builds a
-    crew for a later stage; on a fresh full run they are empty and the task
-    prompt says so.
+    analysis stage has run. They are passed as hints when a caller re-builds
+    the tasks for a later stage; on a fresh full run they are empty and the
+    task prompt says so.
     """
-    jira_tool = (
-        FetchJiraIssueTool(gateway=gateway, allowed_keys={issue.key}) if gateway else None
-    )
-
-    analyst = build_jira_analyst(settings, jira_tool)
+    analyst = build_jira_analyst(settings)
     plan_writer = build_test_plan_writer(settings)
     case_writer = build_test_case_writer(settings)
     coder = build_playwright_coder(settings)
@@ -80,11 +73,4 @@ def build_ticket_crew(
         coder, issue.key, [analysis_task, plan_task, cases_task]
     )
 
-    crew = Crew(
-        agents=[analyst, plan_writer, case_writer, coder],
-        tasks=[analysis_task, plan_task, cases_task, playwright_task],
-        process=Process.sequential,  # each stage needs the validated one before it
-        verbose=False,
-        memory=False,  # no cross-ticket memory, by design
-    )
-    return TicketCrew(crew, analysis_task, plan_task, cases_task, playwright_task)
+    return TicketCrew(analysis_task, plan_task, cases_task, playwright_task)

@@ -1,13 +1,11 @@
 """Task construction.
 
 Each task declares its Pydantic output type via ``output_pydantic`` and
-receives the earlier tasks as explicit ``context``, so CrewAI passes validated
-upstream output forward instead of the agents re-deriving it.
+receives the earlier tasks as explicit ``context``, so validated upstream
+output is passed forward instead of the agents re-deriving it.
 """
 
 from __future__ import annotations
-
-from crewai import Agent, Task
 
 from ..models import (
     TEST_PLAN_SECTIONS,
@@ -18,15 +16,16 @@ from ..models import (
     TestPlan,
 )
 from .prompts import task_prompt
+from .runtime import AgentSpec, TaskSpec
 
 
 def _spec_filename(ticket_key: str) -> str:
     return f"{ticket_key.lower().replace('_', '-')}.spec.ts"
 
 
-def build_analysis_task(agent: Agent, issue: JiraIssue) -> Task:
+def build_analysis_task(agent: AgentSpec, issue: JiraIssue) -> TaskSpec:
     prompt = task_prompt("analysis")
-    return Task(
+    return TaskSpec(
         description=prompt["description"].format(
             ticket_key=issue.key,
             source=issue.source.value,
@@ -38,12 +37,12 @@ def build_analysis_task(agent: Agent, issue: JiraIssue) -> Task:
     )
 
 
-def build_test_plan_task(agent: Agent, ticket_key: str, context: list[Task]) -> Task:
+def build_test_plan_task(agent: AgentSpec, ticket_key: str, context: list[TaskSpec]) -> TaskSpec:
     prompt = task_prompt("test_plan")
     sections = "\n".join(
         f"    {i}. {title}" for i, title in enumerate(TEST_PLAN_SECTIONS, start=1)
     )
-    return Task(
+    return TaskSpec(
         description=prompt["description"].format(
             ticket_key=ticket_key, section_list=sections
         ),
@@ -55,14 +54,14 @@ def build_test_plan_task(agent: Agent, ticket_key: str, context: list[Task]) -> 
 
 
 def build_test_cases_task(
-    agent: Agent,
+    agent: AgentSpec,
     ticket_key: str,
-    context: list[Task],
+    context: list[TaskSpec],
     requirement_ids: list[str],
     acceptance_criteria_ids: list[str],
-) -> Task:
+) -> TaskSpec:
     prompt = task_prompt("test_cases")
-    return Task(
+    return TaskSpec(
         description=prompt["description"].format(
             ticket_key=ticket_key,
             requirement_ids=", ".join(requirement_ids) or "(none extracted)",
@@ -77,9 +76,9 @@ def build_test_cases_task(
     )
 
 
-def build_playwright_task(agent: Agent, ticket_key: str, context: list[Task]) -> Task:
+def build_playwright_task(agent: AgentSpec, ticket_key: str, context: list[TaskSpec]) -> TaskSpec:
     prompt = task_prompt("playwright")
-    return Task(
+    return TaskSpec(
         description=prompt["description"].format(
             ticket_key=ticket_key, spec_filename=_spec_filename(ticket_key)
         ),
