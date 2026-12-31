@@ -1,8 +1,8 @@
 # Vercel Python function deps. Trimmed from the Streamlit app: no streamlit,
-# no pandas (UI-only), no pandas/streamlit transitive weight. MCP SDK ships
-# with crewai-tools[mcp]; it stays dormant because JIRA_INTEGRATION_MODE=rest.
+# no pandas. crewai-tools[mcp] is an optional extra (only imported lazily when
+# JIRA_INTEGRATION_MODE=mcp); it stays out of the deployment bundle to keep the
+# Python function under the size limit.
 crewai==1.15.17
-crewai-tools[mcp]==1.15.17
 flask==3.1.2
 pydantic==2.12.5
 requests==2.34.2
